@@ -1,0 +1,208 @@
+=======================================================
+FOOD WASTE REDISTRIBUTION SYSTEM - CODE EXPLANATION
+=======================================================
+
+This document provides a detailed explanation of the steps taken to create the backend and frontend, how they connect, and a line-by-line/block-by-block breakdown of every file and asset used in the project.
+
+-------------------------------------------------------
+1. STEPS USED TO CREATE THE BACKEND/SERVER
+-------------------------------------------------------
+1. Initialization: Created a folder named `backend` and ran `npm init -y` to generate a `package.json` file.
+2. Dependencies: Installed required packages using `npm install express mongoose cors dotenv`. 
+   - `express`: Framework to build the web server and API routes.
+   - `mongoose`: Library to connect to and interact with the MongoDB database.
+   - `cors`: Middleware to allow cross-origin requests from the frontend.
+   - `dotenv`: Loads environment variables from a `.env` file (like the database URI and port).
+3. Setup Server: Created `server.js` as the main entry point to initialize Express, connect to MongoDB, and define API routes (endpoints).
+4. Database Models: Created a `models` folder to define the structure of our database collections (`Food.js` and `Request.js`).
+5. Scripts: Added a `"start": "node server.js"` script in the backend `package.json` to easily run the server.
+
+-------------------------------------------------------
+2. STEPS USED TO CREATE THE FRONTEND
+-------------------------------------------------------
+1. Initialization: Created the React application using a scaffolding tool (e.g., Create React App or Vite) in a folder named `frontend`.
+2. Dependencies: Installed `react-router-dom` for handling page navigation and routing without refreshing the page.
+3. Structure: 
+   - Cleaned up default files and set up `src/pages/` folder to hold individual screen components (Home, RoleSelection, DonorPage, ReceiverPage).
+   - Placed global styles in `src/index.css`.
+   - Placed static assets (like `receiver_icon.png`) in the `public/` folder.
+4. Proxy Configuration: Added `"proxy": "http://localhost:5000"` to `frontend/package.json` so API calls (e.g., `fetch('/getFood')`) are automatically routed to the backend.
+
+-------------------------------------------------------
+3. CONNECTION BETWEEN FRONTEND AND BACKEND
+-------------------------------------------------------
+- The Backend runs on port 5000 and exposes REST API endpoints (`/addFood`, `/getFood`, `/requestFood`, `/getRequests`, `/serveFirst`).
+- The Frontend runs on port 3000. It uses the browser's built-in `fetch()` API to send HTTP requests to the backend.
+- Thanks to the `cors` middleware configured in `server.js`, the backend accepts these cross-origin requests.
+- When a user submits a form on the frontend (e.g., Donating Food), React captures the state, converts it to JSON, and POSTs it to the backend. The backend saves it to MongoDB and returns a success response. The frontend then updates the UI based on this response.
+
+-------------------------------------------------------
+4. EXPLANATION OF FILES & ASSETS
+-------------------------------------------------------
+
+===============================
+BACKEND FILES
+===============================
+
+--- backend/server.js ---
+Line 1-4: Imports necessary modules (`express` for the server, `mongoose` for DB, `cors` for cross-origin requests, and `dotenv` to load environment variables).
+Line 6-7: Imports the database models `Food` and `Request`.
+Line 9: Initializes the Express application.
+Line 12-13: Sets up middleware. `app.use(cors())` allows frontend requests. `app.use(express.json())` allows the server to parse incoming JSON data in request bodies.
+Line 16-19: Connects to MongoDB using the URI from environment variables (`process.env.MONGO_URI`). Logs a success or error message.
+Line 26-41 (POST /addFood): Endpoint to add a new food donation.
+  - Extracts `foodName`, `quantity`, `expiry`, and `donorName` from the request body.
+  - Validates that all fields are present.
+  - Creates a new `Food` document and saves it to the database (`await newFood.save()`).
+  - Returns a 201 (Created) status with a success message.
+Line 44-51 (GET /getFood): Endpoint to fetch all food items.
+  - Queries the `Food` collection, sorting by `createdAt` in descending order.
+  - Returns the array of food items as JSON.
+Line 58-89 (POST /requestFood): Endpoint to create a food request.
+  - Extracts request details from the body.
+  - Validates quantity > 0.
+  - Checks if the food exists and has sufficient quantity (`await Food.findById(foodId)`).
+  - Creates a new `Request` document and saves it. This does not reduce the food quantity yet, leaving it available for others to request.
+Line 92-99 (GET /getRequests): Endpoint to get all pending requests.
+  - Fetches from `Request` collection and sorts by `timestamp` ascending (oldest first, which enforces the FIFO queue).
+Line 102-134 (DELETE /serveFirst): Endpoint to serve the first request in the FIFO queue.
+  - Finds the oldest request (`Request.findOne().sort({ timestamp: 1 })`).
+  - Finds the associated food item.
+  - Calculates `remainingQty = food.quantity - firstRequest.requestedQuantity`.
+  - If remaining <= 0, deletes the food entirely from the database.
+  - If remaining > 0, updates the food's quantity.
+  - Deletes the served request from the `Request` queue.
+Line 139-142: Starts the server listening on the specified PORT (default 5000) and logs a message.
+
+--- backend/models/Food.js ---
+Line 1: Imports mongoose.
+Line 3-32: Defines the Mongoose schema for a Food item.
+  - `foodName`: String, required, trimmed of whitespace.
+  - `quantity`: Number, required, minimum value of 1.
+  - `expiry`: String, required.
+  - `donorName`: String, required, trimmed.
+  - `status`: String, restricted to 'available' or 'requested', defaults to 'available'.
+  - `createdAt`: Date, defaults to the current date/time when created.
+Line 34: Exports the model so it can be used in `server.js`.
+
+--- backend/models/Request.js ---
+Line 1: Imports mongoose.
+Line 3-27: Defines the schema for a Request.
+  - `foodId`: An ObjectId referencing the 'Food' model. Links the request to a specific food item.
+  - `foodName`: String, required.
+  - `receiverName`: String, required, trimmed.
+  - `requestedQuantity`: Number, required, minimum of 1.
+  - `timestamp`: Date, defaults to current time. This is crucial for maintaining the FIFO (First-In-First-Out) queue order.
+Line 29: Exports the model.
+
+===============================
+FRONTEND FILES
+===============================
+
+--- frontend/src/index.js ---
+Line 1-4: Imports React, ReactDOM, the global CSS (`index.css`), and the main `App` component.
+Line 6: Finds the root HTML element (in `public/index.html`) where the React app will be injected.
+Line 7-11: Renders the `App` component inside `React.StrictMode` (which highlights potential problems in the app).
+
+--- frontend/src/App.js ---
+Line 1-7: Imports React, routing components from `react-router-dom`, the page components, and CSS.
+Line 9-20: Defines the main `App` functional component.
+Line 11-18: Wraps the application in `<Router>` to enable navigation.
+Line 12-17: `<Routes>` defines the different URL paths.
+  - `<Route path="/" element={<Home />} />`: Loads the Home page at the root URL.
+  - `/role`: Loads the RoleSelection page.
+  - `/donor`: Loads the DonorPage.
+  - `/receiver`: Loads the ReceiverPage.
+Line 22: Exports the App component.
+
+--- frontend/src/pages/Home.js ---
+Line 1-2: Imports React and `Link` for navigation.
+Line 4: Defines the `Home` component.
+Line 7: A div with `bg-animated` class that renders the animated background.
+Line 9-14: Navigation bar with the app name and a "Get Started" link.
+Line 16-32: The Hero section (main banner). Contains the main heading ("Reduce Waste. Feed Someone Today.") and a brief description. Includes a button linking to the `/role` page.
+Line 34-53: Feature Cards section. A grid displaying three cards ("Donate Food", "Request Food", "FIFO Queue") explaining the core features of the app. Uses icons and the receiver_icon.png image.
+Line 55-82: "How It Works" section. Displays three steps explaining the user journey (Select Role -> Donors Add Food -> Receivers Request).
+Line 85-87: Footer component.
+
+--- frontend/src/pages/RoleSelection.js ---
+Line 1-2: Imports React and Link.
+Line 4: Defines the `RoleSelection` component.
+Line 7-12: Background and Navbar (similar to Home page, but with a "Back to Home" link).
+Line 14-23: Page header asking "Who are you?"
+Line 25-43: The Role Grid. Contains two large, clickable cards.
+  - Line 27-32: Donor Card linking to `/donor`.
+  - Line 35-42: Receiver Card linking to `/receiver`. Uses the custom `receiver_icon.png`.
+Line 46-48: Footer.
+
+--- frontend/src/pages/DonorPage.js ---
+Line 1-2: Imports React, `useState` hook for state management, and `Link`.
+Line 4: Defines the `DonorPage` component.
+Line 5-7: Initializes state variables:
+  - `formData`: Holds the form inputs (foodName, quantity, expiry, donorName).
+  - `message`: Holds success/error notification messages.
+  - `loading`: Tracks whether the form is currently submitting.
+Line 9-12: `handleChange` function. Updates the `formData` state as the user types in the input fields. Also clears any existing messages.
+Line 14-41: `handleSubmit` function. Triggered when the form is submitted.
+  - Line 16-20: Basic validation. Checks if fields are empty or quantity is invalid.
+  - Line 22: Sets loading to true.
+  - Line 24-28: Makes a POST request to `/addFood` with the form data converted to a JSON string.
+  - Line 29-35: Checks if the response is successful. If so, shows a success message and clears the form. Otherwise, shows an error.
+  - Line 36-40: Catch block handles network errors. Finally block sets loading back to false.
+Line 43-114: JSX Rendering.
+  - Renders Navbar and Back links.
+  - Line 54-107: Renders the glassmorphism form card.
+  - Line 70-104: The `<form>` containing inputs for Food Name, Quantity, Expiry, and Donor Name. All inputs are bound to the `formData` state and the `handleChange` function.
+  - Line 100-103: Submit button that disables while loading.
+  - Line 106: Conditionally renders the success/error message alert.
+
+--- frontend/src/pages/ReceiverPage.js ---
+Line 1-2: Imports React, `useState`, `useEffect`, and `Link`.
+Line 4: Defines the `ReceiverPage` component.
+Line 5-10: Initializes multiple states:
+  - `foods`: List of available food items.
+  - `queue`: List of pending requests (the FIFO queue).
+  - `receiverNames`: An object storing input names keyed by food ID.
+  - `requestQuantities`: An object storing input quantities keyed by food ID.
+  - `loadingFoods`: Tracks initial loading state.
+  - `message`: Notification messages.
+Line 12: `useEffect` hook. Runs exactly once when the component loads. It calls `fetchFoods()` and `fetchQueue()` to load initial data.
+Line 14-21: `fetchFoods`. Fetches `/getFood` from the server and updates the `foods` state.
+Line 23-28: `fetchQueue`. Fetches `/getRequests` from the server and updates the `queue` state.
+Line 30-33: `showMessage` helper. Displays a message and automatically hides it after 4 seconds.
+Line 35-39: `handleReceiverNameChange` & `handleQuantityChange`. Updates the specific input state for a specific food item ID.
+Line 41-59: `handleRequestFood` function.
+  - Validates the receiver name and requested quantity.
+  - Posts data to `/requestFood`.
+  - On success, it clears the specific name input, shows a success message, and refreshes both the food list and the queue.
+Line 61-84: `handleServeFirst` function.
+  - Line 62: Checks if queue is empty.
+  - Line 64-66: Optimistic UI Update. Immediately removes the first item from the local React state so the UI feels instant.
+  - Line 68-75: Sends a DELETE request to `/serveFirst`. On success, refreshes the food list.
+  - Line 76-83: If the server request fails, it rolls back (undoes) the optimistic update by putting the item back into the state array and shows an error.
+Line 86: `formatTime` helper formats timestamps into readable dates.
+Line 88-204: JSX Rendering.
+  - Line 106-160: Renders the "Available Donations" section. Maps over the `foods` array to render a `food-card` for each item. Includes input fields for the user's name and desired quantity, and a "Request" button.
+  - Line 162-197: Renders the "Request Queue (FIFO)" section. Maps over the `queue` array. Displays the position index, details, and highlights the first item (index === 0) as "Next to Serve". Includes the "Serve First" button.
+
+--- frontend/src/index.css ---
+This file contains the global design system and styling for the entire application.
+- Uses variables (`:root`) for consistent colors, ensuring a cohesive theme (dark mode with green accents).
+- Defines the `bg-animated` class for the dynamic, moving gradient background.
+- Styles common components like `.navbar`, `.btn`, `.btn-glow`, and `.page-wrapper`.
+- Contains specific layouts for cards (e.g., `.feature-card`, `.role-card`, `.food-card`) using CSS Flexbox and Grid.
+- Includes styles for the FIFO Queue list (`.queue-item`, `.queue-box`) and optimistic micro-animations.
+- Implements responsive design (media queries) so the UI looks good on mobile phones as well as desktops.
+
+===============================
+ASSETS
+===============================
+--- frontend/public/receiver_icon.png ---
+A custom PNG image asset placed in the public directory. It is used as a visual icon on the Home Page ("Request Food" feature card) and on the Role Selection Page ("I am a Receiver" card) to visually represent the concept of receiving or taking food.
+
+--- package.json (Backend & Frontend) ---
+These are standard Node.js configuration files. They keep track of the project metadata, the scripts (like `npm start`), and the list of dependencies (like React, Express, Mongoose) required for the code to run. When you run `npm install`, it reads this file to download the necessary packages into the `node_modules` folder.
+
+=======================================================
+END OF EXPLANATION
+=======================================================
